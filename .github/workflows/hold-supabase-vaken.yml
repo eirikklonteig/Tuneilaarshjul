@@ -1,12 +1,20 @@
 # Supabase (gratisplanen) setter prosjektet på pause etter en uke uten bruk.
-# Denne jobben spør databasen to ganger i uken, så den holder seg våken.
+# Denne jobben kjører en ekte spørring i databasen to ganger i uken
+# (funksjonen ping() fra supabase/steg7-hold-vaken.sql), så den holder seg våken.
 # Adressen og den offentlige nøkkelen hentes fra config.js.
+#
+# GitHub skrur av planlagte jobber etter 60 dager uten aktivitet i repoet.
+# Siste steg slår jobben på igjen hver gang, så det skjer ikke.
 name: Hold Supabase våken
 
 on:
   schedule:
     - cron: '23 6 * * 1,4'   # mandag og torsdag kl. 06:23 UTC
   workflow_dispatch:          # kan også kjøres for hånd under Actions
+
+permissions:
+  contents: read
+  actions: write
 
 jobs:
   ping:
@@ -18,7 +26,29 @@ jobs:
           url=$(grep -o "supabaseUrl: *'[^']*'" config.js | sed "s/.*'\(.*\)'/\1/")
           key=$(grep -o "supabaseKey: *'[^']*'" config.js | sed "s/.*'\(.*\)'/\1/")
           if [ -z "$url" ] || [ -z "$key" ]; then echo "Supabase er ikke satt opp i config.js ennå"; exit 0; fi
-          status=$(curl -s -o /dev/null -w '%{http_code}' -H "apikey: $key" "$url/rest/v1/units?select=id&limit=1")
-          echo "Svar fra Supabase: $status"
-          # 401 er riktig: uten innlogging får man ikke se noe, men databasen ble spurt.
-          if [ "$status" -ge 500 ]; then exit 1; fi
+
+          svar=$(curl -s -o svar.txt -w '%{http_code}' -X POST \
+            -H "apikey: $key" -H "Content-Type: application/json" \
+            "$url/rest/v1/rpc/ping" -d '{}' || echo 000)
+          echo "Svar fra ping(): $svar $(cat svar.txt 2>/dev/null)"
+
+          if [ "$svar" = "200" ]; then exit 0; fi
+          if [ "$svar" = "000" ]; then
+            echo "::error::Fant ikke Supabase. Prosjektet er trolig satt på pause. Logg inn på supabase.com og trykk Restore."
+            exit 1
+          fi
+          if [ "$svar" = "404" ]; then
+            echo "::warning::Funksjonen ping() mangler. Kjør supabase/steg7-hold-vaken.sql i Supabase."
+            status=$(curl -s -o /dev/null -w '%{http_code}' -H "apikey: $key" "$url/rest/v1/units?select=id&limit=1" || echo 000)
+            echo "Reserve: svar fra units: $status"
+            if [ "$status" = "000" ] || [ "$status" -ge 500 ]; then exit 1; fi
+            exit 0
+          fi
+          echo "::error::Uventet svar fra Supabase: $svar"
+          exit 1
+
+      - name: Hold jobben slått på
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/hold-supabase-vaken.yml/enable" && echo "Jobben er slått på"
