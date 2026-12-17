@@ -20,6 +20,9 @@
 - Tilgang (admin/bruker) og verv er to forskjellige ting.
 - Bård og Spond har ikke åpent API – ingen integrasjon foreløpig.
 
+## Holde databasen våken
+Supabase (gratis) pauser prosjektet etter en uke uten bruk. GitHub-jobben `Hold Supabase våken` kaller funksjonen `ping()` mandag og torsdag. Funksjonen lages med `supabase/steg7-hold-vaken.sql` (kjøres én gang). Feiler jobben, er prosjektet trolig pauset: logg inn på supabase.com og trykk Restore.
+
 ## Kjøre lokalt
 ```
 node tools/serve.js . 5174
